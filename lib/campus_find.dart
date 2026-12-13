@@ -275,10 +275,19 @@ class _Board {
 }
 
 class CampusFind extends StatefulWidget {
-  const CampusFind({super.key, this.width, this.height, this.apiBaseUrl});
+  const CampusFind({
+    super.key,
+    this.width,
+    this.height,
+    this.apiBaseUrl,
+    this.accountEmail,
+    this.onSignOut,
+  });
   final double? width;
   final double? height;
   final String? apiBaseUrl;
+  final String? accountEmail;
+  final VoidCallback? onSignOut;
   @override
   State<CampusFind> createState() => _CampusFindState();
 }
@@ -594,6 +603,37 @@ class _CampusFindState extends State<CampusFind> {
                 ),
               ),
           if (!mobile) const Spacer(),
+          if (widget.onSignOut != null) ...[
+            PopupMenuButton<String>(
+              tooltip: 'Account',
+              onSelected: (value) {
+                if (value == 'sign-out') widget.onSignOut!();
+              },
+              itemBuilder:
+                  (_) => [
+                    if (widget.accountEmail != null)
+                      PopupMenuItem<String>(
+                        enabled: false,
+                        child: Text(
+                          widget.accountEmail!,
+                          style: _type(12.5, FontWeight.w600, _muted),
+                        ),
+                      ),
+                    const PopupMenuItem<String>(
+                      value: 'sign-out',
+                      child: Row(
+                        children: [
+                          Icon(Icons.logout_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Text('Sign out'),
+                        ],
+                      ),
+                    ),
+                  ],
+              icon: const Icon(Icons.account_circle_outlined, color: _muted),
+            ),
+            SizedBox(width: mobile ? 2 : 8),
+          ],
           FilledButton.icon(
             onPressed: _loading ? null : () => _report(context),
             style:
@@ -1063,6 +1103,289 @@ class _Photo extends StatelessWidget {
   }
 }
 
+class _LocationMap extends StatelessWidget {
+  const _LocationMap({
+    required this.location,
+    this.kind = 'Found',
+    this.height = 158,
+  });
+  final String location;
+  final String kind;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = location.trim();
+    final seed = (label.isEmpty ? 'campus' : label.toLowerCase()).hashCode;
+    final random = math.Random(seed + 7);
+    final pin = Alignment(
+      random.nextDouble() - .5,
+      random.nextDouble() * .45 - .35,
+    );
+    return Semantics(
+      label: 'Map preview for ${label.isEmpty ? 'campus' : label}',
+      child: ClipRRect(
+        borderRadius: _round(14),
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: CustomPaint(painter: _CampusMapPainter(seed)),
+              ),
+              Align(alignment: pin, child: const _MapPin()),
+              const Positioned(top: 9, right: 9, child: _MapCompass()),
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: 9,
+                child: _MapLabel(location: label, kind: kind),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MapPin extends StatelessWidget {
+  const _MapPin();
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 46,
+    height: 50,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned(
+          bottom: 4,
+          child: Container(
+            width: 24,
+            height: 7,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: .16),
+              borderRadius: const BorderRadius.all(Radius.elliptical(24, 7)),
+            ),
+          ),
+        ),
+        const Icon(Icons.location_on_rounded, color: _ivory, size: 48),
+        const Icon(Icons.location_on_rounded, color: _crimson, size: 40),
+      ],
+    ),
+  );
+}
+
+class _MapCompass extends StatelessWidget {
+  const _MapCompass();
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 28,
+    height: 28,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: _ivory.withValues(alpha: .92),
+      border: Border.all(color: _line),
+    ),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.navigation_rounded, size: 11, color: _crimson),
+        Text('N', style: _type(8, FontWeight.w800, _muted)),
+      ],
+    ),
+  );
+}
+
+class _MapLabel extends StatelessWidget {
+  const _MapLabel({required this.location, required this.kind});
+  final String location;
+  final String kind;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(
+      color: _ivory.withValues(alpha: .95),
+      borderRadius: _round(9),
+      boxShadow: const [BoxShadow(color: Color(0x12000000), blurRadius: 6)],
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.place_rounded, size: 14, color: _crimson),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            location.isEmpty
+                ? 'Campus location'
+                : '${kind == 'Lost' ? 'Last seen' : 'Found'} at $location',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _type(11.5, FontWeight.w700),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// A small schematic campus map. It is decorative, not GPS: the pin position
+/// is derived from the location text so the same place looks the same.
+class _CampusMapPainter extends CustomPainter {
+  _CampusMapPainter(this.seed);
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final random = math.Random(seed);
+    final w = size.width, h = size.height;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xffefe5d3),
+    );
+
+    final lawn = Paint()..color = const Color(0xffdde7cc);
+    for (var i = 0; i < 4; i++) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            w * random.nextDouble() * .8,
+            h * random.nextDouble() * .8,
+            w * (.1 + random.nextDouble() * .18),
+            h * (.12 + random.nextDouble() * .22),
+          ),
+          const Radius.circular(16),
+        ),
+        lawn,
+      );
+    }
+
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(
+          w * (.08 + random.nextDouble() * .16),
+          h * (.6 + random.nextDouble() * .22),
+        ),
+        width: w * .16,
+        height: h * .2,
+      ),
+      Paint()..color = const Color(0xffcadfe2),
+    );
+
+    final xs = <double>[
+      0,
+      w * (.14 + random.nextDouble() * .08),
+      w * (.48 + random.nextDouble() * .08),
+      w * (.8 + random.nextDouble() * .08),
+      w,
+    ];
+    final ys = <double>[
+      0,
+      h * (.2 + random.nextDouble() * .08),
+      h * (.55 + random.nextDouble() * .08),
+      h * (.82 + random.nextDouble() * .06),
+      h,
+    ];
+
+    const colors = [
+      Color(0xffe7d7be),
+      Color(0xfff0e4cf),
+      Color(0xffe0cfb4),
+      Color(0xffeadcc5),
+    ];
+    final outline =
+        Paint()
+          ..color = const Color(0x2e705c57)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1;
+    for (var i = 0; i < xs.length - 1; i++) {
+      for (var j = 0; j < ys.length - 1; j++) {
+        final cell = Rect.fromLTRB(
+          xs[i],
+          ys[j],
+          xs[i + 1],
+          ys[j + 1],
+        ).deflate(w * .04);
+        if (cell.width < 16 || cell.height < 14) continue;
+        for (var k = 0, count = 1 + random.nextInt(2); k < count; k++) {
+          final bw = cell.width * (.3 + random.nextDouble() * .55);
+          final bh = cell.height * (.3 + random.nextDouble() * .55);
+          final shape = RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              cell.left + random.nextDouble() * (cell.width - bw),
+              cell.top + random.nextDouble() * (cell.height - bh),
+              bw,
+              bh,
+            ),
+            const Radius.circular(4),
+          );
+          canvas.drawRRect(
+            shape,
+            Paint()..color = colors[random.nextInt(colors.length)],
+          );
+          canvas.drawRRect(shape, outline);
+        }
+      }
+    }
+
+    final casing =
+        Paint()
+          ..color = const Color(0xfffbf7ee)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round;
+    final road =
+        Paint()
+          ..color = const Color(0xfff5edde)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round;
+    final lane =
+        Paint()
+          ..color = const Color(0xffe6d8c2)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1;
+    final width = math.max(7.0, w * .045);
+    for (final x in xs.skip(1).take(xs.length - 2)) {
+      canvas.drawLine(
+        Offset(x, -8),
+        Offset(x, h + 8),
+        casing..strokeWidth = width + 5,
+      );
+      canvas.drawLine(
+        Offset(x, -8),
+        Offset(x, h + 8),
+        road..strokeWidth = width,
+      );
+      canvas.drawLine(Offset(x, -8), Offset(x, h + 8), lane);
+    }
+    for (final y in ys.skip(1).take(ys.length - 2)) {
+      canvas.drawLine(
+        Offset(-8, y),
+        Offset(w + 8, y),
+        casing..strokeWidth = width + 5,
+      );
+      canvas.drawLine(
+        Offset(-8, y),
+        Offset(w + 8, y),
+        road..strokeWidth = width,
+      );
+      canvas.drawLine(Offset(-8, y), Offset(w + 8, y), lane);
+    }
+
+    final tree = Paint()..color = const Color(0xffa9bf8b);
+    for (var i = 0; i < 14; i++) {
+      canvas.drawCircle(
+        Offset(w * random.nextDouble(), h * random.nextDouble()),
+        1.6 + random.nextDouble() * 1.8,
+        tree,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CampusMapPainter oldDelegate) =>
+      oldDelegate.seed != seed;
+}
+
 class _Badge extends StatelessWidget {
   const _Badge(this.item);
   final _Item item;
@@ -1321,7 +1644,9 @@ class _DetailsState extends State<_Details> {
                         Expanded(child: Text(item.location, style: _type(15))),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 12),
+                    _LocationMap(location: item.location, kind: item.kind),
+                    const SizedBox(height: 10),
                     Text(
                       '${item.kind} on $date  •  Posted ${_ago(item.created)}',
                       style: _type(13, FontWeight.w500, _muted),
@@ -1433,12 +1758,19 @@ class _ReportForm extends StatefulWidget {
 class _ReportFormState extends State<_ReportForm> {
   final _form = GlobalKey<FormState>();
   final _fields = <String, String>{};
+  final _location = TextEditingController();
   String _kind = 'Lost',
       _category = _categories.keys.first,
       _photo = '',
       _error = '';
   DateTime _date = DateTime.now();
   bool _busy = false;
+
+  @override
+  void dispose() {
+    _location.dispose();
+    super.dispose();
+  }
 
   Future<void> _choosePhoto() async {
     try {
@@ -1501,10 +1833,18 @@ class _ReportFormState extends State<_ReportForm> {
     }
   }
 
-  Widget _field(String name, String label, int max, {String? hint}) => Padding(
+  Widget _field(
+    String name,
+    String label,
+    int max, {
+    String? hint,
+    TextEditingController? controller,
+    ValueChanged<String>? onChanged,
+  }) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: TextFormField(
       key: ValueKey(name),
+      controller: controller,
       maxLength: max,
       maxLines: name == 'description' ? 3 : 1,
       keyboardType: name == 'contact' ? TextInputType.emailAddress : null,
@@ -1512,6 +1852,7 @@ class _ReportFormState extends State<_ReportForm> {
           name == 'contact'
               ? TextCapitalization.none
               : TextCapitalization.sentences,
+      onChanged: onChanged,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
@@ -1589,7 +1930,18 @@ class _ReportFormState extends State<_ReportForm> {
                     _kind == 'Lost' ? 'Last seen at' : 'Found at',
                     80,
                     hint: 'Building or campus area',
+                    controller: _location,
+                    onChanged: (_) => setState(() {}),
                   ),
+                  if (_location.text.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: _LocationMap(
+                        location: _location.text,
+                        kind: _kind,
+                        height: 132,
+                      ),
+                    ),
                   OutlinedButton.icon(
                     onPressed: () async {
                       final chosen = await showDatePicker(
