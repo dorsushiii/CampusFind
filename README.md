@@ -43,7 +43,9 @@ flutter run -d chrome \
   --dart-define=FIREBASE_APP_ID=...
 ```
 
-Use `FIREBASE_APP_ID_WEB`, `FIREBASE_APP_ID_ANDROID` or `FIREBASE_APP_ID_IOS` when the platform ids differ. Add `FIREBASE_AUTH_DOMAIN` or `FIREBASE_STORAGE_BUCKET` only if they differ from the project defaults. Without these values CampusFind shows a setup screen and the board stays locked.
+Use `FIREBASE_APP_ID_WEB`, `FIREBASE_APP_ID_ANDROID` or `FIREBASE_APP_ID_IOS` when the platform ids differ. Add `FIREBASE_AUTH_DOMAIN` or `FIREBASE_STORAGE_BUCKET` only if they differ from the project defaults.
+
+If no Firebase values are provided, the app falls back to a device-local check that still accepts only `@wmsu.edu.ph` addresses, so the board keeps working for demos. That fallback does not verify who owns the address; configure Firebase for real access control. If the host FlutterFlow app has already initialized Firebase, the gate uses that project directly.
 
 Signing up creates the account and sends a verification email; the board stays locked until the address is verified. The domain is checked before sign-in, after sign-in and when an account is created.
 
@@ -82,7 +84,7 @@ Open the local server on port 3000 and sign in with a WMSU email. Use two browse
 - Local mode uses shared preferences. Shared mode uses the Python standard library and SQLite, with `campus.sqlite` created beside the server when run from the project root. Use `--database` to change the path.
 - Bookmarks and report ownership are tied to a browser profile or device. Clearing its app data loses management access. The shared server stores a hash of the device key. Once a report is marked returned, it is visible only to its author until deleted.
 - Active reports, contact emails and photos are visible to everyone with board access. Photos must be JPG, PNG or WebP and no larger than 750 KB after picking. Use sample data for class demonstrations.
-- WMSU sign-in restricts the app to verified `@wmsu.edu.ph` accounts, but the board itself has no roles, moderation or account recovery. Before public deployment, add server-side token checks, access controls, upload limits across users, moderation and a data retention policy. Use HTTPS and a production server.
+- With Firebase configured, WMSU sign-in restricts the app to verified `@wmsu.edu.ph` accounts. Without Firebase, a device-local email check is used and does not verify ownership. The board itself has no roles, moderation or account recovery. Before public deployment, add server-side token checks, access controls, upload limits across users, moderation and a data retention policy. Use HTTPS and a production server.
 
 ## Checks
 

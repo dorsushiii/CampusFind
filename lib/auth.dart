@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_options.dart';
 
@@ -57,6 +58,7 @@ class _CampusAuthGateState extends State<CampusAuthGate> {
   Stream<User?>? _changes;
   String? _configError;
   String _notice = '';
+  bool _local = false;
 
   @override
   void initState() {
@@ -65,13 +67,15 @@ class _CampusAuthGateState extends State<CampusAuthGate> {
   }
 
   Future<void> _start() async {
-    final options = CampusFirebaseOptions.current;
-    if (options == null) {
-      if (mounted) setState(() => _configError = 'missing');
-      return;
-    }
     try {
       if (Firebase.apps.isEmpty) {
+        final options = CampusFirebaseOptions.current;
+        if (options == null) {
+          // No Firebase project values in this build. Keep the WMSU-only rule
+          // with a device-local email check instead of locking the app.
+          if (mounted) setState(() => _local = true);
+          return;
+        }
         await Firebase.initializeApp(options: options);
       }
       final auth = FirebaseAuth.instance;
@@ -99,6 +103,7 @@ class _CampusAuthGateState extends State<CampusAuthGate> {
     if (_configError != null) {
       return _AuthScaffold(child: _SetupCard(problem: _configError!));
     }
+    if (_local) return _LocalGate(builder: widget.builder);
     if (auth == null || _changes == null) {
       return const _AuthScaffold(child: _LoadingCard());
     }
@@ -196,6 +201,152 @@ class _AuthScaffold extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _LocalGate extends StatefulWidget {
+  const _LocalGate({required this.builder});
+  final Widget Function(
+    BuildContext context,
+    String email,
+    VoidCallback signOut,
+  )
+  builder;
+  @override
+  State<_LocalGate> createState() => _LocalGateState();
+}
+
+/// Keeps the WMSU-only rule without Firebase: the email is checked here and
+/// remembered on this device. Used only when no Firebase project is configured.
+class _LocalGateState extends State<_LocalGate> {
+  static const _storageKey = 'campusfind:local-account';
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  String? _account;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  Future<void> _restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_storageKey);
+    if (!mounted) return;
+    setState(() {
+      _account = isCampusEmail(saved) ? saved : null;
+      _loading = false;
+    });
+  }
+
+  Future<void> _continue() async {
+    if (!_form.currentState!.validate()) return;
+    final email = _email.text.trim().toLowerCase();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_storageKey, email);
+    if (mounted) setState(() => _account = email);
+  }
+
+  Future<void> _signOut() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_storageKey);
+    if (!mounted) return;
+    setState(() {
+      _account = null;
+      _email.clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const _AuthScaffold(child: _LoadingCard());
+    final account = _account;
+    if (account != null) return widget.builder(context, account, _signOut);
+    return _AuthScaffold(
+      child: _Panel(
+        child: Form(
+          key: _form,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'WMSU LOST & FOUND',
+                style: _type(
+                  11,
+                  FontWeight.w800,
+                  _crimson,
+                ).copyWith(letterSpacing: 1.4),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Continue with your WMSU email',
+                style: _type(24, FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'The board is only open to @$campusEmailDomain accounts.',
+                style: _type(13.5, FontWeight.w500, _muted),
+              ),
+              const SizedBox(height: 18),
+              const _Notice(
+                'Firebase is not configured in this build, so this device '
+                'remembers your email. Configure Firebase for verified sign-in.',
+              ),
+              TextFormField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.email],
+                autocorrect: false,
+                onFieldSubmitted: (_) => _continue(),
+                decoration: InputDecoration(
+                  labelText: 'WMSU email',
+                  hintText: 'you@$campusEmailDomain',
+                  prefixIcon: const Icon(
+                    Icons.alternate_email_rounded,
+                    size: 20,
+                  ),
+                  helperText: 'Only @$campusEmailDomain accounts are allowed.',
+                ),
+                validator: (value) {
+                  final text = value?.trim().toLowerCase() ?? '';
+                  if (text.isEmpty) return 'Required';
+                  if (!isCampusEmail(text)) {
+                    return 'Use your @$campusEmailDomain email';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: _continue,
+                style: FilledButton.styleFrom(
+                  backgroundColor: _crimson,
+                  foregroundColor: _ivory,
+                  minimumSize: const Size(44, 50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                ),
+                child: Text(
+                  'Continue',
+                  style: _type(14.5, FontWeight.w700, _ivory),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _BrandMark extends StatelessWidget {
